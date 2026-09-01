@@ -1,0 +1,11 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+chroma_sepsis_db/
+ssc2026_output/
+*.pdf
+output.txt
+.env
+.streamlit/secrets.toml

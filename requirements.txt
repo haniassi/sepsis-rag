@@ -1,0 +1,4 @@
+sentence-transformers
+chromadb
+anthropic
+streamlit>=1.29
