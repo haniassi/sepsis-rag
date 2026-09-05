@@ -169,3 +169,64 @@ Physician's question: {question}
             "low_relevance_retrieval": all_weak,
             "retrieval_debug": results,
         }
+
+    # -----------------------------------------------------------------------
+    # Spoken summary
+    # -----------------------------------------------------------------------
+
+    SPOKEN_SUMMARY_PROMPT = """Rewrite the clinical answer below as ONE OR TWO sentences to be read aloud to an ICU physician whose hands are busy.
+
+LANGUAGE: Write in the SAME LANGUAGE as the answer. If the answer is in Arabic, write Arabic. If English, write English. Never translate. Drug names, abbreviations like MAP or SSC, and units like mmHg stay in Latin letters in either language.
+
+REQUIRED SHAPE — follow it exactly:
+"Based on SSC 2026 statement <N>, for <population>, <the recommendation with its exact numbers and units> is recommended. <Strength>, <certainty>."
+
+Example of the target shape in English:
+"Based on SSC 2026 statement 92, for adults with sepsis or septic shock inside the ICU, initiating insulin therapy at a glucose level of greater than or equal to 180 mg/dL is recommended. Strong recommendation, moderate certainty."
+
+Example of the target shape in Arabic:
+"بناءً على البيان 13 من SSC 2026، للبالغين المصابين بالصدمة الإنتانية، يُوصى بهدف MAP أولي قدره 65 mmHg. توصية قوية، يقين متوسط."
+
+RULES:
+- Keep every number, unit, threshold, and drug name exactly as in the answer.
+- Write comparison symbols as words in the answer's language: English "greater than or equal to" / Arabic "أكبر من أو يساوي"; English "less than" / Arabic "أقل من".
+- If the answer covers more than one statement, one sentence per statement, same shape.
+- If the answer is a refusal or says the information is not available, say only: English "The guideline does not cover this. Please read the screen." / Arabic "الدليل لا يغطي هذا. يرجى قراءة الشاشة."
+- If the answer says it cannot assess a specific patient, say only: English "The guideline gives the threshold, but this patient cannot be assessed from here. Please read the screen." / Arabic "الدليل يعطي العتبة، لكن لا يمكن تقييم هذا المريض من هنا. يرجى قراءة الشاشة."
+- No sources, no URLs, no notes about OCR or review status, no markdown, no bullet points.
+- Nothing else. Output only the sentence(s).
+
+ANSWER:
+"""
+
+    def spoken_summary(self, answer: str) -> str:
+        """
+        Produce a short, fixed-shape sentence for text-to-speech.
+
+        WHY A SECOND MODEL CALL RATHER THAN TEXT TRIMMING.
+        The written answer varies in structure every time — headings, bullets,
+        notes, sources in different orders. Trimming it produced a 44-second
+        read that still buried the one sentence the physician wanted. The
+        shape they need is fixed: statement, population, threshold, strength.
+        Only a rewrite can produce that reliably from variable input.
+
+        COST. One short call (haiku-class model, ~100 output tokens) per Listen
+        press — only when the button is pressed, never automatically.
+
+        SAFETY. The prompt forbids inventing anything: numbers and units are
+        copied from the answer, and refusals stay refusals. speakable() still
+        runs on the result so any symbol that survives is voiced, not dropped.
+        """
+        try:
+            response = self.client.messages.create(
+                model="claude-haiku-4-5-20251001",
+                max_tokens=200,
+                messages=[{"role": "user", "content": self.SPOKEN_SUMMARY_PROMPT + answer}],
+            )
+            text = "".join(b.text for b in response.content if getattr(b, "type", "") == "text").strip()
+            return text or "Please read the answer on screen."
+        except Exception:
+            # Never let a summary failure block audio entirely — fall back to
+            # the trimmed written answer rather than silence.
+            from src.voice import spoken_summary as _trim
+            return _trim(answer).replace("Not yet clinically reviewed. ", "", 1)

@@ -1,4 +1,29 @@
 sentence-transformers
 chromadb
 anthropic
-streamlit>=1.29
+
+# st.audio_input requires 1.41+. Pinning lower silently breaks voice input
+# on deploy: the widget simply does not exist and the page errors.
+streamlit>=1.41
+
+# Whisper transcription. Optional at runtime — the app degrades to text-only
+# if OPENAI_API_KEY is absent — but the import must resolve, so it is required
+# here. Leaving it out builds fine locally and fails on deploy.
+openai>=1.0
+
+# Spoken answers. Free, no API key. Optional at runtime — a missing gTTS
+# only disables the Listen button; the written answer is unaffected.
+#
+# KNOWN, HARMLESS PIP WARNING:
+#   gTTS pins        click < 8.2
+#   huggingface-hub  pins click >= 8.4.2
+# There is no version satisfying both, so pip installs click 8.1.x and warns
+# that huggingface-hub is "incompatible". It is not, in practice:
+# huggingface-hub only uses click for its `huggingface-cli` command line tool,
+# which this project never invokes. The Python API that sentence-transformers
+# calls does not touch click.
+#
+# Verified, not assumed — loading the embedding model after this install
+# succeeds and returns the expected 384-dimensional vector.
+# If a future gTTS relaxes its click pin, the warning disappears on its own.
+gTTS>=2.5

@@ -52,6 +52,7 @@ from src.chunker import validate_all
 from src.vector_store import SepsisVectorStore
 from src.hybrid_retriever import HybridRetriever
 from src.rag_pipeline import SepsisRAGPipeline
+from src.voice import transcribe, speakable, detect_language
 
 
 st.set_page_config(
@@ -88,6 +89,22 @@ def get_api_key() -> str | None:
         return key
     try:
         return st.secrets["ANTHROPIC_API_KEY"]
+    except Exception:
+        return None
+
+
+def get_openai_key() -> str | None:
+    """
+    Key for Whisper transcription. Optional — the app works without it,
+    text input just becomes the only route in. Voice is an addition, not a
+    dependency, and a missing key should degrade the feature rather than
+    break the tool.
+    """
+    key = os.environ.get("OPENAI_API_KEY")
+    if key:
+        return key
+    try:
+        return st.secrets["OPENAI_API_KEY"]
     except Exception:
         return None
 
@@ -149,6 +166,10 @@ EXAMPLES = [
 if "question" not in st.session_state:
     st.session_state.question = ""
 
+# The last answer, kept so it survives reruns triggered by other buttons.
+if "result" not in st.session_state:
+    st.session_state.result = None
+
 with st.expander("Example questions"):
     st.caption(
         "Phrased the way physicians actually ask, taken from the review "
@@ -161,28 +182,158 @@ with st.expander("Example questions"):
 
 
 # ---------------------------------------------------------------------------
-# Query
+# Query — voice or text
 # ---------------------------------------------------------------------------
 
-question = st.text_input(
-    "Question",
-    value=st.session_state.question,
-    placeholder="e.g. What is the first-line vasopressor in septic shock?",
-    label_visibility="collapsed",
-)
+tab_voice, tab_text = st.tabs(["🎙️ Voice", "⌨️ Type"])
 
-ask = st.button("Ask", type="primary", use_container_width=True)
+# Transcript persists across reruns so the physician can edit it before asking.
+if "transcript" not in st.session_state:
+    st.session_state.transcript = ""
+
+with tab_voice:
+    openai_key = get_openai_key()
+
+    if not openai_key:
+        st.warning(
+            "Voice input needs an OpenAI API key for transcription (Whisper). "
+            "Set OPENAI_API_KEY, or use the Type tab."
+        )
+    else:
+        st.caption(
+            "Record your question, then check the transcript before asking."
+        )
+
+        # LANGUAGE IS CHOSEN, NOT GUESSED.
+        #
+        # This started as auto-detect, on the reasoning that a physician might
+        # switch languages mid-sentence. In testing, a question spoken in
+        # clear English was classified as Arabic and transcribed into
+        # meaningless Arabic words — the audio was never understood at all.
+        #
+        # Whisper's language detection uses only the first seconds of audio
+        # and misfires on short clips, accented speech, and clinical terms.
+        # Once it picks the wrong language the transcript is unrecoverable.
+        #
+        # English is the default because the knowledge base is in English:
+        # an Arabic transcript retrieves poorly even when perfectly accurate.
+        lang_choice = st.radio(
+            "Language",
+            options=["English", "العربية", "Auto-detect"],
+            index=0,
+            horizontal=True,
+            help=(
+                "Pick the language you will speak. Auto-detect is available "
+                "but can misclassify short clips."
+            ),
+        )
+        lang_hint = {"English": "en", "العربية": "ar", "Auto-detect": None}[lang_choice]
+
+        if lang_hint == "ar":
+            st.caption(
+                "⚠️ The knowledge base is in English. Arabic questions are "
+                "transcribed, but retrieval may be weaker — check the sources "
+                "on the answer."
+            )
+
+        audio = st.audio_input("Record", label_visibility="collapsed")
+
+        if audio is not None:
+            audio_bytes = audio.getvalue()
+
+            # Only transcribe when the recording actually changed. Streamlit
+            # reruns the whole script on every interaction; without this guard
+            # the same clip would be sent to Whisper repeatedly, costing money
+            # and time for no reason.
+            #
+            # The fingerprint hashes CONTENT, not just length. Using length
+            # alone collides: two different short questions can produce
+            # byte-identical sizes, and the physician would then see the
+            # transcript of their PREVIOUS question while believing it was the
+            # new one — and get an answer to a question they did not ask.
+            #
+            # The chosen language is part of the fingerprint, so switching
+            # language re-transcribes the same clip instead of showing the
+            # stale result from the wrong language.
+            import hashlib
+            fingerprint = hashlib.sha256(audio_bytes).hexdigest() + f":{lang_hint}"
+            if st.session_state.get("last_audio") != fingerprint:
+                with st.spinner("Transcribing…"):
+                    result = transcribe(audio_bytes, openai_key, language_hint=lang_hint)
+
+                st.session_state.last_audio = fingerprint
+
+                if result.ok:
+                    st.session_state.transcript = result.text
+                    if result.language:
+                        st.caption(f"Detected language: {result.language}")
+                else:
+                    st.error(result.error)
+
+        if st.session_state.transcript:
+            # Editable, not read-only. Transcription is good, not perfect, and
+            # a misheard drug name should be fixable in two seconds rather than
+            # forcing a re-record.
+            st.session_state.transcript = st.text_area(
+                "Transcript — edit if anything was misheard",
+                value=st.session_state.transcript,
+                height=100,
+            )
+
+    voice_ask = st.button(
+        "Ask",
+        type="primary",
+        use_container_width=True,
+        key="voice_ask",
+        disabled=not st.session_state.transcript.strip(),
+    )
+
+with tab_text:
+    typed = st.text_input(
+        "Question",
+        value=st.session_state.question,
+        placeholder="e.g. What is the first-line vasopressor in septic shock?",
+        label_visibility="collapsed",
+    )
+    text_ask = st.button("Ask", type="primary", use_container_width=True, key="text_ask")
+
+# Whichever tab was used, the pipeline sees a plain question string.
+if voice_ask and st.session_state.transcript.strip():
+    question, ask = st.session_state.transcript, True
+elif text_ask:
+    question, ask = typed, True
+else:
+    question, ask = typed, False
 
 if ask and not question.strip():
     st.warning("Enter a question first.")
 
+# Run the query and STORE the result, rather than rendering inside the
+# `if ask:` block.
+#
+# WHY THIS MATTERS — a real bug this fixes:
+# In Streamlit a button returns True only on the single rerun that follows
+# the click. Rendering the answer inside `if ask:` means that the moment the
+# physician clicks any other button — Listen, for instance — `ask` is False,
+# the whole block is skipped, and the answer vanishes from the page along
+# with the button they just pressed. A button nested inside another button's
+# block can never do anything.
+#
+# Keeping the result in session_state lets the answer persist across reruns,
+# so secondary actions on it actually work.
 if question.strip() and ask:
     with st.spinner("Searching the guideline…"):
         try:
-            result = pipeline.ask(question)
+            st.session_state.result = pipeline.ask(question)
+            st.session_state.asked_question = question
         except Exception as e:
+            st.session_state.result = None
             st.error(f"Query failed: {e}")
             st.stop()
+
+result = st.session_state.get("result")
+
+if result:
 
     st.divider()
 
@@ -198,6 +349,71 @@ if question.strip() and ask:
         )
 
     st.markdown(result["answer"])
+
+    # --- spoken answer ---
+    # Generated only on request, not automatically. Auto-playing audio in a
+    # clinical setting is intrusive, and the physician usually wants to read
+    # the numbers anyway. The button is for when their hands are occupied.
+    #
+    # The text is passed through speakable() first, which expands >= into
+    # "greater than or equal to". A speech engine reading the raw symbol may
+    # drop it entirely, turning a threshold into a target — and unlike text,
+    # a spoken number cannot be re-read.
+    if st.button("🔊 Listen to this answer", key="tts_btn"):
+        try:
+            from gtts import gTTS
+            import io
+
+            # Speak a fixed-shape summary, not the written answer.
+            #
+            # The written answer is for the eye: headings, sources, notes.
+            # Trimming it still ran to 44 seconds. The physician asked for
+            # exactly this shape instead — statement, population, threshold,
+            # strength — which only a rewrite can produce from variable text.
+            # The "not clinically reviewed" caveat is NOT spoken: it is on
+            # the screen banner and in every written answer already.
+            with st.spinner("Preparing audio…"):
+                spoken = speakable(pipeline.spoken_summary(result["answer"]))
+
+            # gTTS has a practical length limit, and long audio is not useful
+            # at the bedside anyway.
+            #
+            # HOW IT TRUNCATES MATTERS. A naive cut produced:
+            #   "...target MAP greater than or equal to 65 millimetres of m"
+            # — a number severed from its unit. On screen that is obvious; in
+            # audio the physician hears "65 millimetres of m" and has nothing
+            # to re-read. Cut only at a sentence end, and if none is found in
+            # range, do not truncate at all — say the answer is on screen.
+            LIMIT = 2000
+            if len(spoken) > LIMIT:
+                cut = spoken[:LIMIT]
+                last_stop = max(cut.rfind(". "), cut.rfind(".\n"), cut.rfind("? "))
+                if last_stop > LIMIT // 3:
+                    spoken = cut[: last_stop + 1] + \
+                             " The rest of the answer is on screen."
+                else:
+                    spoken = (
+                        "This answer is too long to read aloud safely. "
+                        "Please read it on screen — it contains clinical values "
+                        "that should not be heard in fragments."
+                    )
+
+            # The voice follows the language of what is being spoken, not the
+            # language selected for recording. An Arabic answer read by the
+            # English voice — which is what happened in testing — is
+            # unintelligible.
+            tts_lang = detect_language(spoken)
+
+            buf = io.BytesIO()
+            gTTS(text=spoken, lang=tts_lang, slow=False).write_to_fp(buf)
+            buf.seek(0)
+            st.audio(buf, format="audio/mp3")
+
+        except ImportError:
+            st.info("Spoken output needs gTTS. Run: pip install gTTS")
+        except Exception as e:
+            # Never let a TTS failure hide the answer, which is already on screen.
+            st.warning(f"Could not generate audio: {e}")
 
     # --- evidence gaps and setting limits ---
     gaps = result.get("evidence_gaps") or []

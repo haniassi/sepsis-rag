@@ -1,0 +1,15 @@
+# Streamlit configuration
+#
+# fileWatcherType = "none"
+# ------------------------
+# Streamlit's default file watcher inspects every installed package so it can
+# hot-reload on change. When it reaches `transformers` it tries to import
+# image-processing modules that need `torchvision`, which is not installed
+# because this project never processes images. The result is a wall of
+# ModuleNotFoundError tracebacks in the terminal on every rerun.
+#
+# They are noise, not failures — the app runs fine — but they bury real
+# errors. Turning the watcher off removes them. The only cost is that code
+# edits need a manual restart, which is what run.bat does anyway.
+[server]
+fileWatcherType = "none"
