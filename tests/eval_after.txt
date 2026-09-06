@@ -1,0 +1,115 @@
+[INFO] Loading embedding model: all-MiniLM-L6-v2 ...
+[INFO] Collection 'sepsis_icu_protocols' ready. Existing items: 132
+[INFO] Encoding 132 chunks...
+[OK] Upserted 132 chunks. Collection size now: 132
+
+========================================================================
+AFTER (query_normalizer)
+========================================================================
+
+Insulin start threshold
+   ✓ en    top=0.96  At what glucose level should insulin be started?
+            → At what glucose level should insulin be initiated?
+   ✓ msa   top=0.96  عند أي مستوى من الجلوكوز يُبدأ الإنسولين؟
+            → At what glucose level should insulin be initiated?
+   ✓ gulf  top=0.96  شكثر السكر لازم يكون عشان نبدي إنسولين؟
+            → At what glucose level should insulin be initiated?
+   ✓ lev   top=0.96  على أي جلوكوز بدي بلّش أعطي أنا إنسولين؟
+            → At what glucose level should insulin be initiated?
+   ✓ mixed top=0.96  على أي glucose نبدي insulin؟
+            → At what glucose level should insulin be initiated?
+
+MAP target
+   ✓ en    top=1.05  What MAP target should we aim for in septic shock?
+            → What mean arterial pressure target should be aimed for in septic shock?
+   ✓ msa   top=1.03  ما هدف الضغط الشرياني المتوسط في الصدمة الإنتانية؟
+            → What is the target mean arterial pressure in septic shock?
+   ✓ gulf  top=1.05  الماب لازم يكون شكثر بالشوك الإنتاني؟
+            → What should the mean arterial pressure target be in septic shock?
+   ✓ mixed top=1.03  شنو الـ MAP target في الصدمة الإنتانية؟
+            → What is the mean arterial pressure target in septic shock?
+
+Initial crystalloid volume
+   ✓ en    top=0.80  How much crystalloid should be given initially?
+   ✓ msa   top=0.91  ما كمية المحاليل البلورية الأولية الموصى بها؟
+            → What is the recommended initial crystalloid fluid volume?
+   ✓ gulf  top=0.77  كم محاليل نعطي أول شي؟
+            → How much crystalloid should be given initially?
+   ✓ mixed top=0.84  بولص الـ crystalloid الأول كم mL/kg؟
+            → What is the recommended volume of the initial crystalloid bolus in mL/kg?
+
+First-line vasopressor
+   ✓ en    top=1.01  Which vasopressor is first-line?
+            → Which vasopressor is first-line for septic shock?
+   ✓ msa   top=1.01  ما رافع الضغط الأول في الصدمة الإنتانية؟
+            → What is the first-line vasopressor in septic shock?
+   ✓ gulf  top=0.80  أي بريسور نبدي فيه أول؟
+            → Which vasopressor should be initiated first?
+   ✓ mixed top=0.68  أول vasopressor نبدأ فيه شنو؟
+            → What is the first vasopressor to initiate?
+
+Adding vasopressin
+   ✓ en    top=1.05  When should vasopressin be added to norepinephrine?
+   ✓ msa   top=1.05  متى يُضاف الفازوبريسين إلى النورأدرينالين؟
+            → When should vasopressin be added to norepinephrine?
+   ✓ gulf  top=1.05  متى نضيف فازو على النور؟
+            → When should vasopressin be added to norepinephrine?
+   ✓ mixed top=1.05  النور على 0.5، نضيف vasopressin؟
+            → Norepinephrine at 0.5 — should vasopressin be added?
+            ! ['0.5 (no unit given; likely mcg/kg/min or similar)']
+
+Hydrocortisone in shock
+   ✓ en    top=0.95  When is hydrocortisone indicated in septic shock?
+   ✓ msa   top=0.95  متى يُستطب الهيدروكورتيزون في الصدمة الإنتانية؟
+            → When is hydrocortisone indicated in septic shock?
+   ✓ gulf  top=1.15  متى نعطي كورتيزون بالشوك؟
+            → When should corticosteroids be administered in septic shock?
+   ✓ mixed top=0.62  الـ hydrocortisone متى نبديه؟
+            → When should hydrocortisone be initiated?
+
+Lactate-guided resuscitation
+   ✓ en    top=0.92  Should resuscitation be guided by lactate?
+            → Should fluid resuscitation be guided by lactate level?
+   ✓ msa   top=0.94  هل يُوجَّه الإنعاش بقياس اللاكتات؟
+            → Should resuscitation be guided by lactate measurement?
+   ✓ gulf  top=0.84  نمشي على اللاكتات بالإنعاش؟
+            → Should we follow lactate during resuscitation?
+   ✓ mixed top=1.03  نستخدم الـ lactate نوجه فيه الـ resuscitation؟
+            → Should lactate be used to guide resuscitation?
+
+qSOFA as sole screen
+   ✓ en    top=1.08  Can qSOFA be used alone to screen for sepsis?
+   ✓ msa   top=1.11  هل يمكن استخدام qSOFA وحده لكشف الإنتان؟
+            → Can qSOFA alone be used for sepsis screening?
+   ✓ gulf  top=1.10  ينفع نعتمد على كيو صوفا بس للكشف؟
+            → Is qSOFA alone sufficient for sepsis screening?
+   ✓ mixed top=1.10  الـ qSOFA لحاله يكفي للـ screening؟
+            → Is qSOFA alone sufficient for sepsis screening?
+
+Antimicrobial timing
+   ✓ en    top=1.13  How quickly should antimicrobials be started in septic shock?
+   ✓ msa   top=1.15  خلال كم ساعة تُعطى المضادات الحيوية في الصدمة الإنتانية؟
+            → Within how many hours should antimicrobials be administered in septic shock?
+   ✓ gulf  top=1.16  المضاد لازم ينعطى خلال كم ساعة بالشوك؟
+            → Within how many hours should antimicrobial be administered in septic shock?
+   ✓ mixed top=1.08  الـ antibiotics خلال كم ساعة في الصدمة الإنتانية؟
+            → Within how many hours should antibiotics be administered in septic shock?
+
+Balanced crystalloids vs saline
+   ✓ en    top=1.21  Balanced crystalloids or normal saline?
+            → Should balanced crystalloids or normal saline be used for fluid resuscitation in sepsis?
+   ✓ msa   top=1.09  المحاليل المتوازنة أم المحلول الملحي العادي؟
+            → Balanced crystalloids versus normal saline — which is recommended?
+   ✓ gulf  top=0.72  رنجر ولا نورمال سالاين؟
+            → Ringer's lactate or normal saline?
+   ✓ mixed top=1.20  balanced crystalloids ولا saline؟
+            → Balanced crystalloids or normal saline — which should be used for fluid resuscitation in sepsis?
+
+------------------------------------------------------------------------
+hit@3 by form
+   en     10/10   100.0%
+   msa    10/10   100.0%
+   gulf   10/10   100.0%
+   lev    1/1   100.0%
+   mixed  10/10   100.0%
+

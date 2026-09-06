@@ -1,0 +1,78 @@
+[INFO] Loading embedding model: all-MiniLM-L6-v2 ...
+[INFO] Collection 'sepsis_icu_protocols' ready. Existing items: 132
+[INFO] Encoding 132 chunks...
+[OK] Upserted 132 chunks. Collection size now: 132
+
+========================================================================
+BEFORE (raw text)
+========================================================================
+
+Insulin start threshold
+   ✓ en    top=0.95  At what glucose level should insulin be started?
+   ✗ msa   top=0.14  عند أي مستوى من الجلوكوز يُبدأ الإنسولين؟
+   ✗ gulf  top=0.12  شكثر السكر لازم يكون عشان نبدي إنسولين؟
+   ✗ lev   top=0.14  على أي جلوكوز بدي بلّش أعطي أنا إنسولين؟
+   ✓ mixed top=0.64  على أي glucose نبدي insulin؟
+
+MAP target
+   ✓ en    top=0.91  What MAP target should we aim for in septic shock?
+   ✗ msa   top=0.11  ما هدف الضغط الشرياني المتوسط في الصدمة الإنتانية؟
+   ✗ gulf  top=0.14  الماب لازم يكون شكثر بالشوك الإنتاني؟
+   ✓ mixed top=0.56  شنو الـ MAP target في الصدمة الإنتانية؟
+
+Initial crystalloid volume
+   ✓ en    top=0.75  How much crystalloid should be given initially?
+   ✗ msa   top=0.15  ما كمية المحاليل البلورية الأولية الموصى بها؟
+   ✗ gulf  top=0.10  كم محاليل نعطي أول شي؟
+   ✓ mixed top=0.61  بولص الـ crystalloid الأول كم mL/kg؟
+
+First-line vasopressor
+   ✓ en    top=0.73  Which vasopressor is first-line?
+   ✗ msa   top=0.10  ما رافع الضغط الأول في الصدمة الإنتانية؟
+   ✗ gulf  top=0.10  أي بريسور نبدي فيه أول؟
+   ✓ mixed top=0.56  أول vasopressor نبدأ فيه شنو؟
+
+Adding vasopressin
+   ✓ en    top=1.05  When should vasopressin be added to norepinephrine?
+   ✗ msa   top=0.14  متى يُضاف الفازوبريسين إلى النورأدرينالين؟
+   ✗ gulf  top=0.08  متى نضيف فازو على النور؟
+   ✓ mixed top=0.53  النور على 0.5، نضيف vasopressin؟
+
+Hydrocortisone in shock
+   ✓ en    top=0.94  When is hydrocortisone indicated in septic shock?
+   ✗ msa   top=0.11  متى يُستطب الهيدروكورتيزون في الصدمة الإنتانية؟
+   ✗ gulf  top=0.10  متى نعطي كورتيزون بالشوك؟
+   ✓ mixed top=0.56  الـ hydrocortisone متى نبديه؟
+
+Lactate-guided resuscitation
+   ✓ en    top=0.84  Should resuscitation be guided by lactate?
+   ✗ msa   top=0.11  هل يُوجَّه الإنعاش بقياس اللاكتات؟
+   ✗ gulf  top=0.15  نمشي على اللاكتات بالإنعاش؟
+   ✓ mixed top=0.66  نستخدم الـ lactate نوجه فيه الـ resuscitation؟
+
+qSOFA as sole screen
+   ✓ en    top=1.08  Can qSOFA be used alone to screen for sepsis?
+   ✓ msa   top=0.56  هل يمكن استخدام qSOFA وحده لكشف الإنتان؟
+   ✗ gulf  top=0.13  ينفع نعتمد على كيو صوفا بس للكشف؟
+   ✓ mixed top=0.60  الـ qSOFA لحاله يكفي للـ screening؟
+
+Antimicrobial timing
+   ✓ en    top=1.13  How quickly should antimicrobials be started in septic shock?
+   ✗ msa   top=0.12  خلال كم ساعة تُعطى المضادات الحيوية في الصدمة الإنتانية؟
+   ✗ gulf  top=0.14  المضاد لازم ينعطى خلال كم ساعة بالشوك؟
+   ✓ mixed top=0.57  الـ antibiotics خلال كم ساعة في الصدمة الإنتانية؟
+
+Balanced crystalloids vs saline
+   ✓ en    top=0.99  Balanced crystalloids or normal saline?
+   ✗ msa   top=0.12  المحاليل المتوازنة أم المحلول الملحي العادي؟
+   ✗ gulf  top=0.10  رنجر ولا نورمال سالاين؟
+   ✓ mixed top=0.85  balanced crystalloids ولا saline؟
+
+------------------------------------------------------------------------
+hit@3 by form
+   en     10/10   100.0%
+   msa    1/10    10.0%
+   gulf   0/10     0.0%
+   lev    0/1     0.0%
+   mixed  10/10   100.0%
+
