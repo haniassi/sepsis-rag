@@ -8,4 +8,6 @@ ssc2026_output/
 *.pdf
 output.txt
 .env
-.streamlit/secrets.tomlrun.bat
+.streamlit/secrets.toml
+run.bat
+logs/

@@ -202,9 +202,19 @@ class HybridRetriever:
         query: str,
         n_results: int = 5,
         where: dict | None = None,
+        extra_keywords: list[str] | None = None,
     ) -> list[dict]:
         """
         True hybrid retrieval: TWO INDEPENDENT search paths, merged.
+
+        `query` must be English. extract_query_keywords() only sees [A-Za-z]
+        words and the embedding model is English-only, so an Arabic question
+        gives BOTH paths nothing to work with — the glucose/insulin chunk sat
+        in the collection while an Arabic question about it returned "weak
+        match". src/query_normalizer.py rewrites every question to English
+        before it reaches here, and passes its canonical guideline terms as
+        `extra_keywords` so the keyword path gets vocabulary the regex
+        extractor could never derive from dialect.
 
         An earlier version ran semantic search first and used keywords only to
         re-rank those results. That silently caps what keywords can do: if a
@@ -221,7 +231,11 @@ class HybridRetriever:
         Now keyword matching scans the whole collection independently and the
         two result sets are merged.
         """
-        query_keywords = [kw.lower() for kw in extract_query_keywords(query)]
+        query_keywords = list({
+            kw.strip().lower()
+            for kw in extract_query_keywords(query) + list(extra_keywords or [])
+            if kw and kw.strip()
+        })
 
         # Built once, on first use — needs the collection, which is not
         # available at construction time.

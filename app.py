@@ -51,8 +51,9 @@ from data.all_chunks import ALL_CHUNKS, coverage_report
 from src.chunker import validate_all
 from src.vector_store import SepsisVectorStore
 from src.hybrid_retriever import HybridRetriever
-from src.rag_pipeline import SepsisRAGPipeline
+from src.rag_pipeline import SepsisRAGPipeline, bidi_safe
 from src.voice import transcribe, speakable, detect_language
+from src.query_normalizer import normalize_query
 
 
 st.set_page_config(
@@ -151,6 +152,66 @@ except Exception as e:
 
 
 # ---------------------------------------------------------------------------
+# Query normalization — one funnel for every language
+# ---------------------------------------------------------------------------
+#
+# Every question, typed or spoken, Arabic or English or mixed, is rewritten to
+# guideline English before retrieval (src/query_normalizer.py). The physician
+# always sees that rewrite: for voice, BEFORE pressing Ask; for text, under
+# the answer. A wrong reading must be visible, never silent.
+
+def normalized_for(text: str):
+    """
+    Normalize once per distinct text.
+
+    Streamlit reruns this whole script on every click. Without the cache the
+    same question would be sent to the model on every rerun — paid for and
+    waited for each time, for an identical result.
+    """
+    cache = st.session_state.setdefault("_nq_cache", {})
+    if text not in cache:
+        cache[text] = normalize_query(text, client=pipeline.client)
+    return cache[text]
+
+
+def show_normalization(nqd: dict, *, before_ask: bool) -> None:
+    """Show the English reading, any flagged ambiguity, and fallback state."""
+    if before_ask:
+        st.markdown(f"**Will search for:** {nqd['english_query']}")
+    else:
+        st.caption(f"Searched as: {nqd['english_query']}")
+    for a in nqd.get("ambiguities") or []:
+        st.warning(f"Check before relying on the answer: {a}")
+    if nqd.get("used_fallback"):
+        st.warning(
+            "The translation service was unavailable, so a dictionary fallback "
+            "was used. Read the English line carefully — it may be incomplete."
+        )
+
+
+def log_query(nqd: dict) -> None:
+    """
+    Append the normalization to logs/queries.jsonl.
+
+    This is how the dialect glossary grows from what physicians actually say,
+    rather than from guesses. Local only: Streamlit Cloud's disk is wiped on
+    every redeploy. Written as UTF-8 explicitly — on Windows the default
+    encoding would corrupt the Arabic. Never allowed to break the app.
+    """
+    try:
+        import json, datetime, pathlib
+        path = pathlib.Path("logs") / "queries.jsonl"
+        path.parent.mkdir(exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(
+                {"t": datetime.datetime.now().isoformat(timespec="seconds"), **nqd},
+                ensure_ascii=False,
+            ) + "\n")
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------------------
 # Example questions — the physician's own phrasing
 # ---------------------------------------------------------------------------
 
@@ -161,6 +222,8 @@ EXAMPLES = [
     "At what glucose level should I start insulin?",
     "Can I use qSOFA to detect deterioration in the ICU?",
     "When should I have the goals of care conversation?",
+    "شكثر السكر لازم يكون عشان نبدي إنسولين؟",
+    "شنو الـ MAP target في الصدمة الإنتانية؟",
 ]
 
 if "question" not in st.session_state:
@@ -215,25 +278,30 @@ with tab_voice:
         # and misfires on short clips, accented speech, and clinical terms.
         # Once it picks the wrong language the transcript is unrecoverable.
         #
-        # English is the default because the knowledge base is in English:
-        # an Arabic transcript retrieves poorly even when perfectly accurate.
+        # English stays the default because most ICU speech here is Arabic
+        # WITH English clinical terms, and Whisper set to English handles that
+        # mix better than the reverse. Retrieval is no longer the reason: an
+        # Arabic transcript is rewritten to guideline English before search
+        # (src/query_normalizer.py), and the physician sees that rewrite
+        # below the transcript before asking.
         lang_choice = st.radio(
             "Language",
             options=["English", "العربية", "Auto-detect"],
             index=0,
             horizontal=True,
             help=(
-                "Pick the language you will speak. Auto-detect is available "
-                "but can misclassify short clips."
+                "Pick the language you will speak. Arabic and English both "
+                "retrieve correctly — the question is rewritten to guideline "
+                "English before search, and you will see that rewrite before "
+                "asking. Auto-detect can misclassify short clips."
             ),
         )
         lang_hint = {"English": "en", "العربية": "ar", "Auto-detect": None}[lang_choice]
 
         if lang_hint == "ar":
             st.caption(
-                "⚠️ The knowledge base is in English. Arabic questions are "
-                "transcribed, but retrieval may be weaker — check the sources "
-                "on the answer."
+                "الأسئلة العربية تُعاد صياغتها بالإنجليزية قبل البحث — "
+                "ستظهر لك الصياغة تحت النص قبل أن تسأل، وتأتيك الإجابة بالعربية."
             )
 
         audio = st.audio_input("Record", label_visibility="collapsed")
@@ -280,6 +348,18 @@ with tab_voice:
                 height=100,
             )
 
+            # THE CONFIRMATION GATE. Two lines are checked by a human before
+            # anything is retrieved: what was heard, and what will be searched.
+            # In a loud room either one can be wrong; both are visible here,
+            # and voice never submits on its own.
+            if st.session_state.transcript.strip():
+                try:
+                    with st.spinner("Reading the question…"):
+                        nq_preview = normalized_for(st.session_state.transcript)
+                    show_normalization(nq_preview.to_dict(), before_ask=True)
+                except Exception as e:
+                    st.warning(f"Could not prepare the English reading: {e}")
+
     voice_ask = st.button(
         "Ask",
         type="primary",
@@ -324,8 +404,13 @@ if ask and not question.strip():
 if question.strip() and ask:
     with st.spinner("Searching the guideline…"):
         try:
-            st.session_state.result = pipeline.ask(question)
+            # Same object the physician saw in the voice preview (cached), or
+            # a fresh one for typed text — either way the pipeline searches
+            # the English reading, never the raw text.
+            nq = normalized_for(question)
+            st.session_state.result = pipeline.ask(question, normalized=nq)
             st.session_state.asked_question = question
+            log_query(st.session_state.result.get("normalized_query") or {})
         except Exception as e:
             st.session_state.result = None
             st.error(f"Query failed: {e}")
@@ -348,7 +433,17 @@ if result:
             "this answer."
         )
 
-    st.markdown(result["answer"])
+    # bidi_safe() wraps every threshold in a left-to-right isolate. Without
+    # it the first Arabic answer rendered the OCR note's ">=180" as "180=<".
+    st.markdown(bidi_safe(result["answer"]))
+
+    # --- what was actually searched ---
+    # For typed questions this is the first time the physician sees the
+    # English reading. If the reading is wrong, the answer is answering a
+    # different question — and that must be visible right under it.
+    nqd = result.get("normalized_query")
+    if nqd and nqd.get("english_query") != nqd.get("original"):
+        show_normalization(nqd, before_ask=False)
 
     # --- spoken answer ---
     # Generated only on request, not automatically. Auto-playing audio in a

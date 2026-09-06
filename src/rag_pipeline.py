@@ -11,9 +11,46 @@ NON-NEGOTIABLE DESIGN RULES:
 5. If any chunk is UNREVIEWED_PLACEHOLDER, prefix the whole answer with a warning.
 """
 
+import re
+
 import anthropic
 
 from src.hybrid_retriever import HybridRetriever
+from src.query_normalizer import normalize_query, NormalizedQuery
+
+
+# The answer follows the question's language. "mixed" is an Arabic sentence
+# carrying English clinical terms ("شنو الـ MAP target؟") — the physician is
+# thinking in Arabic, so the answer is Arabic with the terms left in Latin
+# script, exactly as the system prompt's rule 10 requires.
+ANSWER_LANGUAGE = {"ar": "Arabic", "en": "English", "mixed": "Arabic"}
+
+
+# BIDI GUARD FOR THRESHOLDS.
+#
+# Seen in testing, first Arabic answer: the model wrote the OCR note as
+# "...تُظهر '>=180'" and the browser rendered it as '180=<' — a threshold
+# displayed as its opposite. Rule 11 in the prompt asks the model not to do
+# this, but a prompt is a request; this is a guarantee. Every operator+number
+# token is wrapped in Unicode LEFT-TO-RIGHT ISOLATE so the surrounding Arabic
+# can never reorder it. The marks are invisible on screen and stripped for
+# speech. Applied to the DISPLAYED answer only; the stored answer stays raw.
+_LRI, _PDI = "\u2066", "\u2069"
+_THRESHOLD_RE = re.compile(
+    r"(?<![\u2066])"                                  # not already wrapped
+    r"[≥≤><=]=?\s*\d[\d.,]*"
+    r"(?:\s*(?:mg/dL|mmol/L|mm ?Hg|mL/kg|mcg/kg/min|µg/kg/min|cmH2O|%))?"
+    r"(?:\s*\(\s*\d[\d.,]*\s*[A-Za-z/]+\s*\))?"        # e.g. (10 mmol/L)
+)
+
+
+def bidi_safe(text: str) -> str:
+    """Make comparison thresholds render left-to-right inside Arabic prose."""
+    if not text:
+        return text
+    text = re.sub(r">=(?=\s*\d)", "≥", text)
+    text = re.sub(r"<=(?=\s*\d)", "≤", text)
+    return _THRESHOLD_RE.sub(lambda m: f"{_LRI}{m.group(0)}{_PDI}", text)
 
 
 SYSTEM_PROMPT = """You are a clinical protocol reference assistant for ICU physicians.
@@ -61,6 +98,31 @@ STRICT RULES — follow all of them:
    "extraction_verified", begin your answer with this exact line:
    "NOTE: Based on content extracted from the guideline but not yet clinically
    reviewed. Verify against the source before acting on it."
+
+10. LANGUAGE. Answer in the language given under "Answer language".
+    - In Arabic, write natural clinical Arabic, but keep drug names, scores
+      (SOFA, qSOFA, MAP) and units exactly as they appear in the context, in
+      Latin script.
+    - The fixed sentence in rule 2 becomes, in Arabic:
+      "لا أملك بروتوكولاً موثقاً لهذا في قاعدة المعرفة الحالية."
+    - The NOTE line in rule 9 becomes, in Arabic:
+      "ملاحظة: مبني على محتوى مستخرج من الإرشادات ولم يُراجع سريرياً بعد. تحقق من المصدر قبل العمل به."
+
+11. NUMBERS AND THRESHOLDS. Use Western digits (0-9) only, never Eastern Arabic
+    digits. Every threshold that carries a comparison operator must appear on
+    its own line, in English, exactly as written in the context, for example:
+
+        ≥ 180 mg/dL (10 mmol/L)
+
+    and only then be explained in the answer language. Never embed ≥, ≤, > or <
+    inside an Arabic sentence: right-to-left rendering can flip the operator
+    visually, and a flipped operator is a wrong threshold. This applies to the
+    OCR correction note of rule 8 as well — write it as two English lines:
+
+        OCR correction — source image shows: ≥ 180 mg/dL
+        Initial OCR read: = 180 mg/dL
+
+    and then explain in Arabic that the value was corrected during extraction.
 """
 
 
@@ -111,17 +173,45 @@ class SepsisRAGPipeline:
 
         return "\n\n".join(blocks), has_unreviewed, gap_notes
 
-    def ask(self, question: str, n_results: int = 4, where: dict | None = None) -> dict:
-        results = self.retriever.retrieve(question, n_results=n_results, where=where)
+    def ask(
+        self,
+        question: str,
+        n_results: int = 4,
+        where: dict | None = None,
+        normalized: NormalizedQuery | None = None,
+    ) -> dict:
+        # Every question — English, Arabic, dialect, or mixed — is rewritten to
+        # guideline English BEFORE retrieval. The knowledge base, its keywords
+        # and the embedding model are all English; an Arabic question that
+        # Whisper transcribed perfectly still returned "weak match" for the
+        # insulin threshold until this step existed.
+        #
+        # app.py normalizes once to show the physician the English reading
+        # before they press Ask, and passes that object in, so the reading
+        # they confirmed is the one that is searched.
+        nq = normalized or normalize_query(question, client=self.client)
+
+        results = self.retriever.retrieve(
+            nq.english_query,
+            n_results=n_results,
+            where=where,
+            extra_keywords=nq.clinical_terms,
+        )
 
         if not results:
+            no_protocol = (
+                "لا أملك بروتوكولاً موثقاً لهذا في قاعدة المعرفة الحالية."
+                if ANSWER_LANGUAGE.get(nq.language) == "Arabic"
+                else "I don't have a documented protocol for this in the current knowledge base."
+            )
             return {
-                "answer": "I don't have a documented protocol for this in the current knowledge base.",
+                "answer": no_protocol,
                 "sources": [],
                 "unreviewed_warning": False,
                 "evidence_gaps": [],
                 "low_relevance_retrieval": True,
                 "retrieval_debug": [],
+                "normalized_query": nq.to_dict(),
             }
 
         context_block, has_unreviewed, gap_notes = self._build_context_block(results)
@@ -142,7 +232,9 @@ class SepsisRAGPipeline:
         user_message = f"""Context:
 {context_block}
 {weakness_note}
-Physician's question: {question}
+Physician's question (verbatim): {nq.original}
+English reading used for retrieval: {nq.english_query}
+Answer language: {ANSWER_LANGUAGE.get(nq.language, "English")}
 """
 
         response = self.client.messages.create(
@@ -168,6 +260,7 @@ Physician's question: {question}
             "evidence_gaps": gap_notes,
             "low_relevance_retrieval": all_weak,
             "retrieval_debug": results,
+            "normalized_query": nq.to_dict(),
         }
 
     # -----------------------------------------------------------------------

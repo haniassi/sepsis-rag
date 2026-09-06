@@ -174,7 +174,8 @@ Rules:
 2. Copy every number, unit, comparison word (above / below / at least) and drug name exactly. If the question gives a number without a unit, keep it without a unit. Never add clinical content that is not in the question.
 3. Use standard guideline terminology. Expand abbreviations. Use the glossary for dialect words.
 4. If a word is unclear, use your best reading in english_query AND list the original word in "ambiguities". Never guess silently.
-5. "clinical_terms": 2–6 English keywords a guideline index would use for this question (drug, parameter, intervention, patient group). Add a common synonym when one exists (e.g. "antibiotics" and "antimicrobial").
+5. Drop greetings, fillers and politeness that carry no clinical meaning ("please help me", "thank you", "أقول", "ياريت تفيدني", "شكراً"). The rewrite is a search query, not a message.
+6. "clinical_terms": 2–6 English keywords a guideline index would use for this question (drug, parameter, intervention, patient group). Add a common synonym when one exists (e.g. "antibiotics" and "antimicrobial").
 
 Return ONLY a JSON object, no markdown fences, no commentary:
 {{"language": "ar" | "en" | "mixed", "english_query": "...", "clinical_terms": ["..."], "ambiguities": ["..."]}}
@@ -243,7 +244,6 @@ def normalize_query(
         resp = client.messages.create(
             model=model,
             max_tokens=400,
-            temperature=0,
             system=SYSTEM_PROMPT,
             messages=[{"role": "user", "content": cleaned}],
         )
@@ -253,7 +253,7 @@ def normalize_query(
         if not english:
             raise ValueError("empty english_query")
 
-        ambiguities = [str(a) for a in data.get("ambiguities", []) if str(a).strip()]
+        ambiguities = [str(a) for a in (data.get("ambiguities") or []) if str(a).strip()]
         # Numeric guard: every number in the question must survive the rewrite.
         for n in sorted(_numbers(cleaned) - _numbers(english)):
             ambiguities.append(f"number {n} from the question is missing in the rewrite")
@@ -264,7 +264,7 @@ def normalize_query(
             script=script,
             language=str(data.get("language", script)),
             english_query=english,
-            clinical_terms=[str(t).strip() for t in data.get("clinical_terms", []) if str(t).strip()][:8],
+            clinical_terms=[str(t).strip() for t in (data.get("clinical_terms") or []) if str(t).strip()][:8],
             ambiguities=ambiguities,
         )
     except Exception as exc:  # network, auth, JSON, empty output
@@ -276,7 +276,7 @@ def normalize_query(
             language=script,
             english_query=fallback_query,
             clinical_terms=terms,
-            ambiguities=[f"normalizer unavailable ({type(exc).__name__}); glossary fallback used"],
+            ambiguities=[f"normalizer unavailable ({type(exc).__name__}: {str(exc)[:300]}); glossary fallback used"],
             used_fallback=True,
         )
 

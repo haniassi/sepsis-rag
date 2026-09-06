@@ -25,9 +25,11 @@ Two properties matter for this use case specifically:
 WHAT THIS MODULE DELIBERATELY DOES NOT DO
 -----------------------------------------
 It does not translate. If the physician speaks Arabic, the transcript is
-Arabic and the retrieval layer handles the language gap. Translating here
-would hide a failure: a mistranslated question retrieves the wrong protocol
-and nobody sees why.
+Arabic. src/query_normalizer.py then rewrites it to guideline English for
+retrieval and the app shows BOTH lines — transcript and English reading —
+before the question is asked. Translating here instead would hide a
+failure: a mistranslated question retrieves the wrong protocol and nobody
+sees why. Two visible lines let the physician catch either error.
 
 WINDOWS NOTE
 ------------
@@ -46,6 +48,40 @@ from dataclasses import dataclass
 # an error message.
 MAX_AUDIO_BYTES = 25 * 1024 * 1024   # 25 MB
 MIN_AUDIO_BYTES = 1000               # below this it is almost certainly empty
+
+
+# VOCABULARY BIAS.
+# The transcription endpoint accepts a `prompt` that primes the decoder with
+# expected vocabulary. In a loud ICU this is the single largest accuracy gain
+# available for drug names, scores and units without changing the model.
+# Kept short — the endpoint only uses the tail of a long prompt. Drug names
+# stay in Latin script even in the Arabic prompt so they come back as
+# "norepinephrine", not as a transliteration the retriever cannot match.
+WHISPER_PROMPT = {
+    "en": (
+        "ICU sepsis question. Surviving Sepsis Campaign, septic shock, MAP, "
+        "SOFA, qSOFA, lactate, procalcitonin, norepinephrine, vasopressin, "
+        "epinephrine, dobutamine, hydrocortisone, crystalloid, balanced "
+        "crystalloids, albumin, 30 mL/kg, 65 mmHg, mmol/L, mcg/kg/min, glucose, "
+        "insulin, antimicrobials, source control, renal replacement therapy, "
+        "mechanical ventilation, prone positioning."
+    ),
+    "ar": (
+        "سؤال من طبيب عناية مركزة عن الإنتان والصدمة الإنتانية. "
+        "MAP, SOFA, qSOFA, لاكتات، norepinephrine نورأدرينالين، vasopressin فازوبريسين، "
+        "أدرينالين، hydrocortisone هيدروكورتيزون، محاليل، ألبومين، جلوكوز، "
+        "insulin إنسولين، مضادات حيوية، تنفس صناعي، غسيل كلى، "
+        "mL/kg, mmHg, mmol/L, mcg/kg/min."
+    ),
+}
+
+
+def _whisper_prompt(language_hint: str | None) -> str:
+    if language_hint == "ar":
+        return WHISPER_PROMPT["ar"]
+    if language_hint == "en":
+        return WHISPER_PROMPT["en"]
+    return WHISPER_PROMPT["ar"] + " " + WHISPER_PROMPT["en"]   # auto-detect
 
 
 @dataclass
@@ -99,7 +135,12 @@ def transcribe(audio_bytes: bytes, api_key: str, language_hint: str | None = Non
             tmp_path = tmp.name
 
         with open(tmp_path, "rb") as f:
-            kwargs = {"model": "whisper-1", "file": f, "response_format": "verbose_json"}
+            kwargs = {
+                "model": "whisper-1",
+                "file": f,
+                "response_format": "verbose_json",
+                "prompt": _whisper_prompt(language_hint),
+            }
             if language_hint:
                 kwargs["language"] = language_hint
             result = client.audio.transcriptions.create(**kwargs)
