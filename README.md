@@ -1,6 +1,8 @@
 # Sepsis / Septic Shock RAG — ICU
 ## تغطية كاملة لـ SSC 2026
 
+**Built by [Hani Assi](https://www.linkedin.com/in/hani-assi/)** · clinical reference RAG over the Surviving Sepsis Campaign 2026 guidelines, built with the Claude API.
+
 ---
 
 ## الحالة
